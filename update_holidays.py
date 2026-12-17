@@ -4,16 +4,14 @@
 import argparse
 import json
 import re
-import time
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.error import URLError
-from urllib.parse import urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.parse import urlencode
 
+from calendar_sources import fetch
 from generate_calendar import HOLIDAYS, ONE_DAY, UPDATE_DATA
 
 
@@ -56,25 +54,6 @@ class NoticeText(HTMLParser):
     def handle_data(self, data):
         if not self.ignored:
             self.parts.append(data)
-
-
-def fetch(url, hosts):
-    def validate(value):
-        parts = urlsplit(value)
-        if parts.scheme != "https" or parts.netloc not in hosts:
-            raise ValueError(f"不支持的来源：{value}")
-
-    validate(url)
-    for attempt in range(3):
-        try:
-            request = Request(url, headers={"User-Agent": "ChinaCalendar/1.0"})
-            with urlopen(request, timeout=20) as response:
-                validate(response.url)
-                return response.read().decode("utf-8-sig")
-        except (URLError, TimeoutError):
-            if attempt == 2:
-                raise
-            time.sleep(2 ** attempt)
 
 
 def find_notices():

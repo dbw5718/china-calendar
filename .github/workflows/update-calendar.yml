@@ -22,27 +22,36 @@ jobs:
     permissions:
       contents: write
     outputs:
-      publish: ${{ steps.compare.outputs.publish }}
+      publish: ${{ steps.upload.outcome == 'success' }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           ref: main
 
       - name: Check State Council notices
+        id: holidays
+        continue-on-error: true
         env:
           NOTICE_URL: ${{ inputs.notice_url }}
         run: python3 update_holidays.py --notice-url "$NOTICE_URL"
 
+      - name: Check Hong Kong Observatory solar terms
+        id: solar
+        continue-on-error: true
+        run: python3 update_solar_terms.py
+
       - name: Update calendar and commit new schedules
         run: |
-          if test -f holiday_updates.json; then
-            git add -- holiday_updates.json
-            if ! git diff --cached --quiet -- holiday_updates.json; then
-              python3 generate_calendar.py
-              git add -- china-calendar.ics
+          for source in holiday_updates.json solar_updates.json; do
+            if test -f "$source"; then
+              git add -- "$source"
             fi
+          done
+          if ! git diff --cached --quiet -- holiday_updates.json solar_updates.json; then
+            python3 generate_calendar.py
+            git add -- china-calendar.ics
           fi
-          # Keep the public repository active across months without a new notice.
+          # Keep the public repository active across months without new data.
           TZ=Asia/Shanghai date +%Y-%m > .github/last-calendar-check
           git add -- .github/last-calendar-check
           if git diff --cached --quiet; then
@@ -50,7 +59,7 @@ jobs:
           fi
           git -c user.name='github-actions[bot]' \
             -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit -m 'Record State Council holiday check'
+            commit -m 'Record calendar source checks'
           git push origin HEAD:main
 
       - name: Check whether the public calendar needs publishing
@@ -75,12 +84,19 @@ jobs:
           cp china-calendar.ics _site/
 
       - uses: actions/upload-pages-artifact@v5.0.1
+        id: upload
         if: steps.compare.outputs.publish == 'true'
         with:
           path: _site
 
+      - name: Report failed source checks
+        if: steps.holidays.outcome == 'failure' || steps.solar.outcome == 'failure'
+        run: |
+          echo '::error::A source check failed. See the State Council and Hong Kong Observatory check logs.'
+          exit 1
+
   deploy:
-    if: needs.update.outputs.publish == 'true'
+    if: ${{ !cancelled() && needs.update.outputs.publish == 'true' }}
     needs: update
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -12,6 +12,7 @@ GOV_2026 = "https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm"
 GOV_2027 = "https://www.gov.cn/zhengce/content/202611/content_7085101.htm"
 HKO_TABLE = "https://www.hko.gov.hk/en/gts/time/calendar/text/files/T{}e.txt"
 UPDATE_DATA = Path(__file__).with_name("holiday_updates.json")
+SOLAR_UPDATE_DATA = Path(__file__).with_name("solar_updates.json")
 
 # 放假起止日期均含当天，补班日期以空格分隔。
 HOLIDAYS = {
@@ -88,7 +89,11 @@ def events():
                 yield (workday, workday + ONE_DAY, f"{workday:%Y%m%d}-{key}-work",
                        f"补班 · {name}", "补班", "国务院办公厅公布的调休上班安排。", source)
 
-    for year, days in SOLAR_DATES.items():
+    solar_dates = dict(SOLAR_DATES)
+    if SOLAR_UPDATE_DATA.exists():
+        solar_dates.update((int(year), days) for year, days in
+                           json.loads(SOLAR_UPDATE_DATA.read_text(encoding="utf-8")).items())
+    for year, days in solar_dates.items():
         for index, (name, day) in enumerate(zip(SOLAR_TERMS, days.split(), strict=True), 1):
             start = date.fromisoformat(f"{year}-{day}")
             yield (start, start + ONE_DAY, f"{year}-solar-{index:02d}",
