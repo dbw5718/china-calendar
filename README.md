@@ -4,6 +4,10 @@
 
 ## 订阅地址
 
+**[一键订阅](https://dbw5718.github.io/china-calendar/subscribe.html)**。在 Mac、iPhone 或 iPad 上打开后，按系统提示确认订阅。如果「日历」没有自动打开，点按页面上的「打开系统日历」。
+
+也可以复制以下 HTTPS 地址，手动添加订阅。
+
 ```text
 https://dbw5718.github.io/china-calendar/china-calendar.ics
 ```
