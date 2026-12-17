@@ -2,6 +2,7 @@
 """生成中国大陆放假、补班和二十四节气的 iCalendar 文件。"""
 
 import argparse
+import json
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -10,6 +11,7 @@ CALENDAR_NAME = "中国大陆节假日、调休与二十四节气"
 GOV_2026 = "https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm"
 GOV_2027 = "https://www.gov.cn/zhengce/content/202611/content_7085101.htm"
 HKO_TABLE = "https://www.hko.gov.hk/en/gts/time/calendar/text/files/T{}e.txt"
+UPDATE_DATA = Path(__file__).with_name("holiday_updates.json")
 
 # 放假起止日期均含当天，补班日期以空格分隔。
 HOLIDAYS = {
@@ -71,14 +73,18 @@ def fold(line):
 
 
 def events():
-    for year, (source, holidays) in HOLIDAYS.items():
+    schedules = dict(HOLIDAYS)
+    if UPDATE_DATA.exists():
+        schedules.update((int(year), schedule) for year, schedule in
+                         json.loads(UPDATE_DATA.read_text(encoding="utf-8")).items())
+    for year, (source, holidays) in schedules.items():
         for key, name, first, last, workdays in holidays:
-            start = date.fromisoformat(f"{year}-{first}")
-            end = date.fromisoformat(f"{year}-{last}")
+            start = date.fromisoformat(f"{year}-{first}" if len(first) == 5 else first)
+            end = date.fromisoformat(f"{year}-{last}" if len(last) == 5 else last)
             yield (start, end + ONE_DAY, f"{year}-{key}-rest",
                    f"放假 · {name}", "放假", "国务院办公厅公布的放假安排。", source)
             for day in workdays.split():
-                workday = date.fromisoformat(f"{year}-{day}")
+                workday = date.fromisoformat(f"{year}-{day}" if len(day) == 5 else day)
                 yield (workday, workday + ONE_DAY, f"{workday:%Y%m%d}-{key}-work",
                        f"补班 · {name}", "补班", "国务院办公厅公布的调休上班安排。", source)
 

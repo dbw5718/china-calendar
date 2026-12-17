@@ -1,0 +1,95 @@
+name: Update and publish calendar
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+    inputs:
+      notice_url:
+        description: '可选：中国政府网年度通知地址'
+        type: string
+        required: false
+
+concurrency:
+  group: china-calendar-pages
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      publish: ${{ steps.compare.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Check State Council notices
+        env:
+          NOTICE_URL: ${{ inputs.notice_url }}
+        run: python3 update_holidays.py --notice-url "$NOTICE_URL"
+
+      - name: Update calendar and commit new schedules
+        run: |
+          if test -f holiday_updates.json; then
+            git add -- holiday_updates.json
+            if ! git diff --cached --quiet -- holiday_updates.json; then
+              python3 generate_calendar.py
+              git add -- china-calendar.ics
+            fi
+          fi
+          # Keep the public repository active across months without a new notice.
+          TZ=Asia/Shanghai date +%Y-%m > .github/last-calendar-check
+          git add -- .github/last-calendar-check
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m 'Record State Council holiday check'
+          git push origin HEAD:main
+
+      - name: Check whether the public calendar needs publishing
+        id: compare
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SUBSCRIPTION_URL: https://${{ github.repository_owner }}.github.io/china-calendar/china-calendar.ics
+        run: |
+          if test "$EVENT_NAME" != workflow_dispatch &&
+            curl --fail --silent --show-error --location --max-time 20 \
+            --output "$RUNNER_TEMP/live-calendar.ics" "$SUBSCRIPTION_URL" &&
+            cmp -s china-calendar.ics "$RUNNER_TEMP/live-calendar.ics"; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Prepare Pages artifact
+        if: steps.compare.outputs.publish == 'true'
+        run: |
+          mkdir -p _site
+          cp china-calendar.ics _site/
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.compare.outputs.publish == 'true'
+        with:
+          path: _site
+
+  deploy:
+    if: needs.update.outputs.publish == 'true'
+    needs: update
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: publish
